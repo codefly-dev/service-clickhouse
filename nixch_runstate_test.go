@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -203,7 +204,7 @@ func TestADisposableDirectoryIsInUseWhileItsServerRuns(t *testing.T) {
 	require.DirExists(t, data)
 
 	require.NoError(t, server.Process.Kill())
-	_ = server.Wait()
+	require.True(t, exited(server))
 	removed, err = runstate.Collect(root)
 	require.NoError(t, err)
 	require.True(t, removed)
@@ -215,13 +216,21 @@ func leftServer(t *testing.T) *exec.Cmd {
 	t.Helper()
 	server := exec.Command("sleep", "600")
 	require.NoError(t, server.Start())
-	t.Cleanup(func() { _ = server.Process.Kill(); _ = server.Wait() })
+	// Reaped as soon as it ends, as a real server is by init: a stopped child
+	// nobody waits for stays in the process table, and reads as still there.
+	done := make(chan struct{})
+	reaped.Store(server, done)
+	go func() { _ = server.Wait(); close(done) }()
+	t.Cleanup(func() { _ = server.Process.Kill(); <-done })
 	return server
 }
 
+// reaped holds, per stand-in server, the channel closed once it has ended.
+var reaped sync.Map
+
 func exited(server *exec.Cmd) bool {
-	done := make(chan struct{})
-	go func() { _ = server.Wait(); close(done) }()
+	ended, _ := reaped.Load(server)
+	done := ended.(chan struct{})
 	select {
 	case <-done:
 		return true
