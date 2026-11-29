@@ -8,10 +8,11 @@ import (
 
 	"github.com/codefly-dev/core/agents/helpers/code"
 	"github.com/codefly-dev/core/agents/services"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
-	runtimev0 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
+	runtimev1 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v1"
 	"github.com/codefly-dev/core/resources"
 	dockerrun "github.com/codefly-dev/core/runners/dockerrun"
+	"github.com/codefly-dev/core/runners/runstate"
 	"github.com/codefly-dev/core/wool"
 
 	// clickhouse-go v1 registers the "clickhouse" database/sql driver (also used
@@ -41,13 +42,13 @@ func NewRuntime() *Runtime {
 	}
 }
 
-func (s *Runtime) Load(ctx context.Context, req *runtimev0.LoadRequest) (*runtimev0.LoadResponse, error) {
+func (s *Runtime) Load(ctx context.Context, req *runtimev1.LoadRequest) (*runtimev1.LoadResponse, error) {
 	defer s.Wool.Catch()
 
 	return s.Runtime.LoadService(ctx, req, services.RuntimeLoad{
 		Settings:     s.Settings,
 		Requirements: requirements,
-		ResolveEndpoints: func(ctx context.Context, endpoints []*basev0.Endpoint) error {
+		ResolveEndpoints: func(ctx context.Context, endpoints []*basev1.Endpoint) error {
 			s.Wool.Debug("endpoints", wool.Field("endpoints", resources.MakeManyEndpointSummary(endpoints)))
 			endpoint, err := resources.FindTCPEndpoint(ctx, endpoints)
 			if err != nil {
@@ -59,7 +60,7 @@ func (s *Runtime) Load(ctx context.Context, req *runtimev0.LoadRequest) (*runtim
 	})
 }
 
-func (s *Runtime) Init(ctx context.Context, req *runtimev0.InitRequest) (*runtimev0.InitResponse, error) {
+func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtimev1.InitResponse, error) {
 	defer s.Wool.Catch()
 	ctx = s.Wool.Inject(ctx)
 
@@ -124,7 +125,7 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev0.InitRequest) (*runtim
 	// Nix runtime: run clickhouse natively from a nix-provisioned binary.
 	if rc := req.GetRuntimeContext(); rc != nil && rc.Kind == resources.RuntimeContextNix {
 		w.Debug("using nix runtime for clickhouse", wool.Field("port", instance.Port))
-		nixch, errNix := newNixClickhouse(ctx, s.Location, s.Environment.GetNamingScope(), uint16(instance.Port),
+		nixch, errNix := newNixClickhouse(ctx, s.Location, runstate.For(s.Identity.WorkspacePath, s.Environment), uint16(instance.Port),
 			s.clickhouseUser, s.clickhousePassword, s.DatabaseName, sanitizeLogLevel(s.LogLevel), newCHLogWriter(s.Wool))
 		if errNix != nil {
 			return s.Runtime.InitError(errNix)
@@ -220,7 +221,7 @@ func (s *Runtime) WaitForReady(ctx context.Context) error {
 	return s.Wool.NewError("clickhouse not ready after %d retries (last probe: %v)", maxRetry, lastErr)
 }
 
-func (s *Runtime) Start(ctx context.Context, req *runtimev0.StartRequest) (*runtimev0.StartResponse, error) {
+func (s *Runtime) Start(ctx context.Context, req *runtimev1.StartRequest) (*runtimev1.StartResponse, error) {
 	defer s.Wool.Catch()
 	ctx = s.Wool.Inject(ctx)
 
@@ -247,26 +248,39 @@ func (s *Runtime) Start(ctx context.Context, req *runtimev0.StartRequest) (*runt
 	return s.Runtime.StartResponse()
 }
 
-func (s *Runtime) Information(ctx context.Context, req *runtimev0.InformationRequest) (*runtimev0.InformationResponse, error) {
+func (s *Runtime) Information(ctx context.Context, req *runtimev1.InformationRequest) (*runtimev1.InformationResponse, error) {
 	return s.Runtime.InformationResponse(ctx, req)
 }
 
-func (s *Runtime) Stop(ctx context.Context, req *runtimev0.StopRequest) (*runtimev0.StopResponse, error) {
+// Stop keeps the server and its state: a service restarts inside a run, and
+// finds its data. Only Destroy ends this agent's use of the state directory.
+func (s *Runtime) Stop(ctx context.Context, req *runtimev1.StopRequest) (*runtimev1.StopResponse, error) {
 	defer s.Wool.Catch()
 	s.Wool.Debug("nothing to stop: keep environment alive")
 	return s.Runtime.StopResponse()
 }
 
-func (s *Runtime) Destroy(ctx context.Context, req *runtimev0.DestroyRequest) (*runtimev0.DestroyResponse, error) {
+func (s *Runtime) Destroy(ctx context.Context, req *runtimev1.DestroyRequest) (*runtimev1.DestroyResponse, error) {
 	defer s.Wool.Catch()
 	ctx = s.Wool.Inject(ctx)
 
 	s.Wool.Debug("Destroying")
 
-	// Nix runtime: stop the native clickhouse process.
+	// Nix runtime: stop the native clickhouse process. Its state directory is
+	// retained, as a developer's database must be, unless the run's caller
+	// declared the run disposable: then nothing can run it again, and the
+	// directory goes with it. A directory that cannot be collected now is
+	// retained: the next agent to initialize, or `codefly clear`, collects it.
 	if s.nixRuntime != nil {
 		if err := s.nixRuntime.Stop(ctx); err != nil {
 			return s.Runtime.DestroyError(err)
+		}
+		removed, err := s.nixRuntime.dispose()
+		if err != nil {
+			s.Wool.Warn("cannot collect the run's native clickhouse directory", wool.ErrField(err))
+		}
+		if removed {
+			s.Wool.Info("disposable clickhouse state removed", wool.Field("directory", s.nixRuntime.root))
 		}
 		return s.Runtime.DestroyResponse()
 	}
@@ -288,7 +302,7 @@ func (s *Runtime) Destroy(ctx context.Context, req *runtimev0.DestroyRequest) (*
 	return s.Runtime.DestroyResponse()
 }
 
-func (s *Runtime) Test(ctx context.Context, req *runtimev0.TestRequest) (*runtimev0.TestResponse, error) {
+func (s *Runtime) Test(ctx context.Context, req *runtimev1.TestRequest) (*runtimev1.TestResponse, error) {
 	// A RUN-LEVEL verdict, not a status alone. This agent ships no tests of
 	// its own -- it runs a database -- so the run is zero tests, zero
 	// failures, which is the same thing the status-only answer always meant.
@@ -303,8 +317,8 @@ func (s *Runtime) Test(ctx context.Context, req *runtimev0.TestRequest) (*runtim
 	// friends but leaves Result nil, and the CLI promotes NOTHING to a pass:
 	// only an explicit TestRunResult_PASSED is one (cli pkg/testrun/verdict.go),
 	// UNKNOWN is refused by name. So the verdict is stated, not implied.
-	response.Result = &runtimev0.TestRunResult{
-		State:   runtimev0.TestRunResult_PASSED,
+	response.Result = &runtimev1.TestRunResult{
+		State:   runtimev1.TestRunResult_PASSED,
 		Message: "this agent ships no tests of its own: zero run, zero failed",
 	}
 	return response, nil

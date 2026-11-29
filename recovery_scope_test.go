@@ -18,6 +18,10 @@ import (
 // teardown, and without the ephemeral label Codefly keeps a running container
 // whose owner died, as data a later run will want back. Marking them, under a
 // scope directory that outlives the run, lets the next run remove them.
+
+// machineNativeStore is where the agent keeps native state outside this suite.
+var machineNativeStore = nativeStore
+
 func TestMain(m *testing.M) {
 	code := func() int {
 		scope, err := testRecoveryScope()
@@ -29,6 +33,16 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
+		// Native state of this suite lives under the suite's own directory,
+		// never beside a developer's real runs: an agent that initializes
+		// stops what killed runs left in its store.
+		native, err := os.MkdirTemp("", "service-clickhouse-test-native-*")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer os.RemoveAll(native)
+		nativeStore = func() string { return filepath.Join(native, "codefly", "clickhouse") }
 		dockerrun.SetEphemeralContainers(true)
 		if err := dockerrun.ReapDisposableContainers(context.Background(), scope); err != nil {
 			// Not this run's failure: the containers stay labelled for the next one.
