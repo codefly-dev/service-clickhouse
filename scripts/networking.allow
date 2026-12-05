@@ -1,0 +1,18 @@
+agent	runtime.go	9000	ClickHouse image target or native readiness port owned by the provider.
+agent	templates/deployment/kustomize/base/service.yaml.tmpl	8123	ClickHouse image target or native readiness port owned by the provider.
+agent	templates/deployment/kustomize/base/service.yaml.tmpl	9000	ClickHouse image target or native readiness port owned by the provider.
+agent	templates/deployment/kustomize/base/stateful-set.yaml.tmpl	8123	ClickHouse image target or native readiness port owned by the provider.
+agent	templates/deployment/kustomize/base/stateful-set.yaml.tmpl	9000	ClickHouse image target or native readiness port owned by the provider.
+doc	bootstrap_job_test.go	clickhouse://user:pass@host/db	Documents the ClickHouse driver syntax and handling of credentials.
+doc	builder.go	clickhouse://user:pass@host/db	Documents the ClickHouse driver syntax and handling of credentials.
+doc	entrypoint_redaction_test.go	clickhouse://host:80?username=u&password=	Documents the ClickHouse driver syntax and handling of credentials.
+doc	templates/builder/Dockerfile.tmpl	clickhouse://user:pass@host/db	Documents the ClickHouse driver syntax and handling of credentials.
+protocol	main.go	clickhouse://%s:%s@%s/%s	Provider constructs the published driver connection from its resolved address and credentials.
+protocol	templates/builder/Dockerfile.tmpl	clickhouse://${{	Provider constructs the published driver connection from its resolved address and credentials.
+vector	bootstrap_job_test.go	clickhouse://$	Checks the rendered migration command uses credentials from the job environment.
+vector	deployment_test.go	80	Rendered ClickHouse service or native engine port asserted by this deployment test.
+vector	deployment_test.go	9000	Rendered ClickHouse service or native engine port asserted by this deployment test.
+vector	manifest_guard_test.go	9000	Rendered ClickHouse service or native engine port asserted by this deployment test.
+vector	migration_job_test.go	9440	Rendered ClickHouse service or native engine port asserted by this deployment test.
+vector	restricted_deployment_test.go	80	Rendered ClickHouse service or native engine port asserted by this deployment test.
+vector	restricted_deployment_test.go	9000	Rendered ClickHouse service or native engine port asserted by this deployment test.
