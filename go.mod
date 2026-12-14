@@ -4,11 +4,11 @@ go 1.27.4
 
 require (
 	github.com/ClickHouse/clickhouse-go v1.5.4
-	github.com/codefly-dev/core v0.19.41
-	github.com/codefly-dev/gortk v0.2.0
+	github.com/codefly-dev/core v0.20.8
+	github.com/codefly-dev/gortk v0.2.1
 	github.com/golang-migrate/migrate/v4 v4.20.1
 	github.com/stretchr/testify v1.12.1
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
